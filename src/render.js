@@ -1,92 +1,14 @@
 // 3D表示。盤面の座標 (x, y) を、3D空間の (x, 高さ, y) として扱う。
 import * as THREE from '../vendor/three.min.js';
-import { FACE, FIELD, LANE_WIDTH, LAUNCHER, PARTS } from './config.js';
-import { buildPart, partOutline } from './parts3d.js';
+import { FACE, FACES, FIELD, LANE_WIDTH, LAUNCHER, PARTS } from './config.js';
+import { buildHead, canvasTexture } from './heads3d.js';
+import { buildPart, partOutlines } from './parts3d.js';
 
 const LANE_X = FIELD.width + 8 + (LANE_WIDTH - 8) / 2;
 const GAUGE = { top: 440, bottom: 620 };
 const STACK = { bottom: 385, gap: 58, scale: 0.72 };
 const PART_THICKNESS = 9;
-
-function canvasTexture(width, height, draw) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext('2d'), width, height);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
-}
-
-/** 顔のふくらみ。中央はほぼ平らで、縁だけ丸く落ちる。 */
-function faceHeight(x, y) {
-  const r2 = ((x - FACE.x) / FACE.rx) ** 2 + ((y - FACE.y) / FACE.ry) ** 2;
-  return r2 >= 1 ? 0 : 24 * Math.sqrt(1 - r2 * r2);
-}
-
-/** パーツの下にある面の高さ。縁でめり込まないよう周囲も調べる。 */
-function groundHeight(x, y) {
-  let h = 0;
-  for (const dx of [-20, 0, 20]) for (const dy of [-10, 0, 10]) h = Math.max(h, faceHeight(x + dx, y + dy));
-  return h;
-}
-
-function dome(rx, ry, heightAt, material) {
-  const rings = 28;
-  const segments = 72;
-  const positions = [];
-  const uvs = [];
-  const index = [];
-  for (let i = 0; i <= rings; i++) {
-    const r = Math.sin((i / rings) * (Math.PI / 2)); // 縁ほど細かく分割
-    for (let j = 0; j <= segments; j++) {
-      const a = (j / segments) * Math.PI * 2;
-      const x = Math.cos(a) * r;
-      const z = Math.sin(a) * r;
-      positions.push(x * rx, heightAt(r), z * ry);
-      uvs.push((x + 1) / 2, (1 - z) / 2);
-      if (i < rings && j < segments) {
-        const p = i * (segments + 1) + j;
-        const q = p + segments + 1;
-        index.push(p, p + 1, q, p + 1, q + 1, q);
-      }
-    }
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(index);
-  geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
-}
-
-function paintFace(g, w, h) {
-  const s = w / (FACE.rx * 2);
-  g.fillStyle = '#fff3e2';
-  g.fillRect(0, 0, w, h);
-  for (const x of [38, 172]) {
-    const blush = g.createRadialGradient(x * s, 176 * s, 0, x * s, 176 * s, 30 * s);
-    blush.addColorStop(0, 'rgba(240,120,110,.6)');
-    blush.addColorStop(1, 'rgba(240,120,110,0)');
-    g.fillStyle = blush;
-    g.fillRect(0, 0, w, h);
-  }
-  // 真ん中で分けた髪
-  g.fillStyle = '#1c1614';
-  for (const side of [-1, 1]) {
-    const x = (v) => (105 + side * v) * s;
-    g.beginPath();
-    g.moveTo(x(-1), 0);
-    g.lineTo(x(-1), 14 * s);
-    g.bezierCurveTo(x(40), 22 * s, x(88), 60 * s, x(97), 150 * s);
-    g.lineTo(x(110), 150 * s);
-    g.lineTo(x(110), 0);
-    g.fill();
-  }
-}
+const GUIDE_SIZE = 90;
 
 function paintFloor(g, w, h) {
   g.fillStyle = '#1f4a6b';
@@ -158,22 +80,54 @@ export function createView(canvas) {
   };
   box(outer, outer + 10, -10, H + 10, 22, lacquer());
 
-  // 顔。後ろに髪を1枚重ねる
-  const pillow = (height) => (r) => height * Math.sqrt(Math.max(0, 1 - r ** 4));
-  const hair = dome(FACE.rx + 13, FACE.ry + 6, pillow(17), new THREE.MeshStandardMaterial({ color: 0x1c1614, roughness: 0.5 }));
-  hair.position.set(FACE.x, 0.3, FACE.y - 12);
-  const face = dome(FACE.rx, FACE.ry, pillow(24), new THREE.MeshStandardMaterial({
-    map: canvasTexture(630, 810, paintFace), roughness: 0.6 }));
-  face.position.set(FACE.x, 0.4, FACE.y);
-  scene.add(hair, face);
+  // 顔。土台とパーツの組を、選ばれたときに作る
+  const heads = new Map();
+  const sets = new Map();
+  let face = null;
+
+  function setFace(id, mood) {
+    if (face) face.group.visible = face.head.group.visible = false;
+    if (!heads.has(id)) {
+      heads.set(id, buildHead(id));
+      scene.add(heads.get(id).group);
+    }
+    const head = heads.get(id);
+    const key = `${id}/${mood}`;
+    if (!sets.has(key)) {
+      const group = new THREE.Group();
+      const pieces = new Map(PARTS.map((part) => {
+        const object = buildPart(id, mood, part.id);
+        group.add(object);
+        return [part.id, { object, target: new THREE.Vector3(), scale: 1 }];
+      }));
+      scene.add(group);
+      sets.set(key, { id, mood, head, group, pieces, bumps: head.bumps, guide: FACES.find((f) => f.id === id).guide });
+    }
+    face = sets.get(key);
+    face.group.visible = head.group.visible = true;
+  }
+
+  /** パーツの下にある面の高さ。縁でめり込まないよう周囲も調べる。 */
+  function groundHeight(x, y) {
+    let height = 0;
+    for (const dx of [-20, 0, 20]) {
+      for (const dy of [-10, 0, 10]) {
+        for (const b of face.bumps) {
+          const r2 = ((x + dx - b.x) / b.rx) ** 2 + ((y + dy - b.y) / b.ry) ** 2;
+          if (r2 < 1) height = Math.max(height, b.h * Math.sqrt(1 - r2 * r2));
+        }
+      }
+    }
+    return height;
+  }
 
   // 正しい位置の点線
   const guideCanvas = document.createElement('canvas');
-  guideCanvas.width = guideCanvas.height = 256;
+  guideCanvas.width = guideCanvas.height = 320;
   const guideTexture = new THREE.CanvasTexture(guideCanvas);
   guideTexture.colorSpace = THREE.SRGBColorSpace;
   const guide = new THREE.Mesh(
-    new THREE.PlaneGeometry(72, 72).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(GUIDE_SIZE, GUIDE_SIZE).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: guideTexture, transparent: true, depthWrite: false }));
   guide.visible = false;
   scene.add(guide);
@@ -182,15 +136,17 @@ export function createView(canvas) {
     guide.visible = Boolean(part);
     if (!part) return;
     const g = guideCanvas.getContext('2d');
-    const s = 256 / 72;
-    g.clearRect(0, 0, 256, 256);
-    g.strokeStyle = 'rgb(190,30,30)';
+    const s = 320 / GUIDE_SIZE;
+    g.clearRect(0, 0, 320, 320);
+    g.strokeStyle = face.guide;
     g.lineWidth = 8;
     g.setLineDash([14, 9]);
-    g.beginPath();
-    for (const p of partOutline(part.id)) g.lineTo(128 + p.x * s, 128 - p.y * s);
-    g.closePath();
-    g.stroke();
+    for (const outline of partOutlines(face.id, face.mood, part.id)) {
+      g.beginPath();
+      for (const [x, y] of outline) g.lineTo(160 + x * s, 160 - y * s);
+      g.closePath();
+      g.stroke();
+    }
     guideTexture.needsUpdate = true;
     guide.position.set(part.x, groundHeight(part.x, part.y) + 1.2, part.y);
   }
@@ -232,14 +188,8 @@ export function createView(canvas) {
   setControls(0, 0);
 
   // パーツ
-  const pieces = new Map(PARTS.map((part) => {
-    const object = buildPart(part.id);
-    scene.add(object);
-    return [part.id, { object, target: new THREE.Vector3(), scale: 1 }];
-  }));
-
   function moveTo(id, x, height, y, scale, snap) {
-    const piece = pieces.get(id);
+    const piece = face.pieces.get(id);
     piece.target.set(x, height, y);
     piece.scale = scale;
     if (snap) {
@@ -249,20 +199,22 @@ export function createView(canvas) {
   }
 
   const stackAt = (id, index, snap) => {
-    pieces.get(id).object.rotation.y = 0;
+    face.pieces.get(id).object.rotation.y = 0;
     moveTo(id, LANE_X, 2, STACK.bottom - index * STACK.gap, STACK.scale, snap);
   };
   const loadPart = (id) => moveTo(id, LAUNCHER.x, 11, LAUNCHER.y, 1, false);
 
+  const turnPart = (id, tilt) => { face.pieces.get(id).object.rotation.y = -tilt; };
+
   function flyPart(id, shot, placedBefore) {
-    const { object } = pieces.get(id);
+    const { object } = face.pieces.get(id);
     object.position.x = shot.x;
     object.position.z = shot.y;
     object.rotation.y = -shot.rotation;
     let height = groundHeight(shot.x, shot.y);
     if (shot.stopped) {
       const under = placedBefore.filter((p) => Math.abs(p.x - shot.x) < 46 && Math.abs(p.y - shot.y) < 26);
-      height = Math.max(height, ...under.map((p) => pieces.get(p.id).target.y + PART_THICKNESS));
+      height = Math.max(height, ...under.map((p) => face.pieces.get(p.id).target.y + PART_THICKNESS));
     } else {
       // 飛行中は、置いてあるパーツより上を通す
       height += PART_THICKNESS + Math.min(26, Math.hypot(shot.vx, shot.vy) * 0.05);
@@ -271,8 +223,9 @@ export function createView(canvas) {
   }
 
   function placePart(id, x, y) {
-    pieces.get(id).object.rotation.y = 0;
+    face.pieces.get(id).object.rotation.y = 0;
     moveTo(id, x, groundHeight(x, y), y, 1, true);
+    face.pieces.get(id).object.scale.setScalar(0.6); // ぽんと出す
   }
 
   const flash = (wall) => { walls[wall].material.emissiveIntensity = 0.9; };
@@ -283,7 +236,7 @@ export function createView(canvas) {
     [x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [0, h].map((z) => new THREE.Vector3(x, z, y))));
   const SHOTS = {
     play: { pitch: 64, corners: boxCorners(-10, outer + 10, -10, H + 10, 22) },
-    face: { pitch: 76, corners: boxCorners(20, 280, 50, 356, 30) },
+    face: { pitch: 76, corners: boxCorners(16, 284, 32, 354, 30) },
   };
   const wanted = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
   const current = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
@@ -365,7 +318,7 @@ export function createView(canvas) {
     time += dt;
     watchSpeed(dt);
     const k = 1 - Math.exp(-14 * dt);
-    for (const { object, target, scale } of pieces.values()) {
+    for (const { object, target, scale } of face.pieces.values()) {
       object.position.lerp(target, k);
       object.scale.setScalar(THREE.MathUtils.lerp(object.scale.x, scale, k));
     }
@@ -414,5 +367,5 @@ export function createView(canvas) {
     return new Promise((resolve) => out.toBlob(resolve, 'image/png'));
   }
 
-  return { resize, frame, update, setControls, setGuide, stackAt, loadPart, flyPart, placePart, flash, snapshot };
+  return { setFace, resize, frame, update, setControls, setGuide, stackAt, loadPart, turnPart, flyPart, placePart, flash, snapshot };
 }

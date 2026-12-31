@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AIM, FIELD, PARTS, PHYSICS } from '../src/config.js';
+import { AIM, FIELD, PARTS, PHYSICS, SPIN } from '../src/config.js';
 import { aimAt, createShot, powerAt, stepShot } from '../src/physics.js';
 import { gradeFor, scorePart, tiltDegrees, totalScore } from '../src/score.js';
 
-function run(angle, power, onStep = () => {}) {
-  const shot = createShot(angle, power);
+function run(angle, power, onStep = () => {}, rotation = 0) {
+  const shot = createShot(angle, power, rotation);
   let steps = 0;
   while (!shot.stopped) {
     stepShot(shot);
@@ -28,7 +28,17 @@ test('まっすぐ撃つと飛距離はパワーに比例する', () => {
   const shot = run(0, 0.5);
   assert.ok(Math.abs(shot.x - 150) < 1e-9);
   assert.ok(Math.abs(shot.y - (570 - 400)) < 5);
-  assert.equal(shot.rotation, 0);
+});
+
+test('壁に当たらなければ、くるくる回って発射時の傾きで止まる', () => {
+  for (const power of [0, 0.3, 0.7]) {
+    for (const tilt of [0, 1, 4]) {
+      const shot = run(0.01, power, () => {}, tilt);
+      assert.equal(shot.bounces, 0);
+      assert.ok(shot.rotation - tilt > 2 * Math.PI * (SPIN.flightTurns - 0.01));
+      assert.ok(tiltDegrees(shot.rotation - tilt) < 1);
+    }
+  }
 });
 
 test('どの向きとパワーでも盤面の外に出ない', () => {

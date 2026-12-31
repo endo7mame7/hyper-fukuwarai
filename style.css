@@ -42,7 +42,7 @@ html, body {
   font-size: 15px;
   font-weight: 700;
 }
-#left { flex: 1; white-space: pre; }
+#left { flex: 1; white-space: pre; font-size: 14px; line-height: 1.35; }
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
 [data-phase="title"] #best, [data-phase="result"] #best, [data-phase="title"] #mute, [data-phase="result"] #mute {
   background: #fffaf0;
@@ -85,7 +85,7 @@ button:focus-visible { outline: 3px solid #1f4a6b; outline-offset: 2px; }
 [data-phase="title"] #title, [data-phase="result"] #result { visibility: visible; }
 h1 { font: 800 50px/1.1 var(--mincho); color: var(--red); }
 h1 small { display: block; font-size: 20px; letter-spacing: .3em; color: var(--ink); }
-#title p { margin: 12px 0 18px; font-size: 14px; line-height: 1.7; }
+#title p { margin: 10px 0 12px; font-size: 14px; line-height: 1.7; }
 .main { width: 100%; height: 58px; font-size: 20px; }
 .main:active { transform: translateY(4px); box-shadow: 0 2px 0 #85201b; }
 #total { font: 800 24px/1 var(--mincho); }
@@ -103,9 +103,14 @@ h1 small { display: block; font-size: 20px; letter-spacing: .3em; color: var(--i
 }
 #detail li { padding: 6px 0; border-radius: 8px; background: #f7ead2; }
 #detail b { margin-left: 6px; font-size: 15px; font-variant-numeric: tabular-nums; }
-.buttons { display: flex; gap: 12px; }
-.buttons .main { flex: 2; }
-#share { flex: 1; height: 58px; border: 2px solid var(--ink); border-radius: 18px; background: none; font-weight: 700; }
+.buttons { display: flex; gap: 8px; }
+.buttons .main { flex: 1.5; }
+#chooser { display: flex; align-items: center; margin-bottom: 14px; border-radius: 16px; background: #f7ead2; }
+#chooser div { flex: 1; line-height: 1.3; }
+#chooser strong { display: block; font-size: 18px; }
+#mood-name { font-size: 12px; }
+#chooser button { width: 60px; height: 48px; border: 0; background: none; color: var(--red); font-size: 20px; }
+#share, #change { flex: 1; padding: 0; font-size: 14px; height: 58px; border: 2px solid var(--ink); border-radius: 18px; background: none; font-weight: 700; }
 
 #call {
   position: absolute;

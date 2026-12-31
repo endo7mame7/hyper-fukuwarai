@@ -22,7 +22,12 @@
 
   <section id="title" class="panel">
     <h1><small>ハイパー</small>福笑い</h1>
-    <p>向きとパワーは、押した瞬間に決まる。<br>6つのパーツを撃って、顔を完成させよう。</p>
+    <p>向きもパワーも傾きも、押した瞬間に決まる。<br>表情は遊ぶたびに変わるよ。</p>
+    <div id="chooser">
+      <button id="prev" type="button" aria-label="前の顔">◀</button>
+      <div><strong id="face-name" aria-live="polite"></strong><span id="mood-name"></span></div>
+      <button id="next" type="button" aria-label="次の顔">▶</button>
+    </div>
     <button id="start" class="main" type="button">はじめる</button>
   </section>
 
@@ -32,6 +37,7 @@
     <ul id="detail"></ul>
     <div class="buttons">
       <button id="again" class="main" type="button">もう一回</button>
+      <button id="change" type="button">顔を選ぶ</button>
       <button id="share" type="button">シェア</button>
     </div>
   </section>

@@ -1,5 +1,5 @@
-import { LOAD_TIME, PARTS, PHYSICS } from './config.js';
-import { aimAt, createShot, powerAt, stepShot } from './physics.js';
+import { FACES, LOAD_TIME, MOODS, PARTS, PHYSICS } from './config.js';
+import { aimAt, createShot, powerAt, stepShot, tiltAt } from './physics.js';
 import { gradeFor, scorePart, totalScore } from './score.js';
 import { setMuted, sound, unlockAudio } from './audio.js';
 import { createView } from './render.js';
@@ -18,10 +18,12 @@ const store = {
 
 // phase: title → load → aim → fly →(6回)→ reveal → result
 export const game = {
-  phase: 'title', clock: 0, timer: 0, aim: 0, power: 0,
+  phase: 'title', clock: 0, timer: 0, aim: 0, power: 0, tilt: 0,
   aimOffset: 0, powerOffset: 0, queue: [], part: null, shot: null, placed: [], score: 0,
 };
-let best = Number(store.get('best')) || 0;
+let face = FACES.find((f) => f.id === store.get('face')) ?? FACES[0];
+let mood = MOODS[0];
+let best = 0; // 選んでいる顔のベストスコア
 let muted = store.get('muted') === '1';
 let view;
 
@@ -51,10 +53,32 @@ function showBest() {
   $('best').textContent = `ベスト ${best}点`;
 }
 
-function showTitle() {
-  setPhase('title');
+const themeName = () => (mood.id === 'normal' ? face.name : `${face.name}の${mood.name}`);
+
+/** タイトルの見本を、今の顔と表情で並べ直す。 */
+function showSample() {
+  view.setFace(face.id, mood.id);
   for (const p of PARTS) view.placePart(p.id, p.x, p.y);
-  layout(true);
+  $('mood-name').textContent = mood.name;
+}
+
+/** 顔を選ぶ。step だけ前後に送る。 */
+function chooseFace(step) {
+  face = FACES[(FACES.indexOf(face) + step + FACES.length) % FACES.length];
+  store.set('face', face.id);
+  best = Number(store.get(`best.${face.id}`)) || 0;
+  showBest();
+  $('face-name').textContent = face.name;
+  mood = MOODS[0];
+  game.timer = 0;
+  showSample();
+}
+
+function showTitle(snap) {
+  setPhase('title');
+  $('left').textContent = '';
+  chooseFace(0);
+  layout(snap);
 }
 
 function shuffle(list) {
@@ -68,6 +92,10 @@ function shuffle(list) {
 
 function startGame() {
   unlockAudio();
+  // 前回と違う表情にする
+  const others = MOODS.filter((m) => m !== mood);
+  mood = others[Math.floor(Math.random() * others.length)];
+  view.setFace(face.id, mood.id);
   game.queue = shuffle(PARTS);
   game.placed = [];
   game.queue.forEach((p, i) => view.stackAt(p.id, i, true));
@@ -80,16 +108,17 @@ function loadNext() {
   view.loadPart(game.part.id);
   game.queue.forEach((p, i) => view.stackAt(p.id, i, false));
   view.setGuide(game.part);
-  $('left').textContent = `${game.part.label}  のこり${game.queue.length + 1}発`;
+  $('left').textContent = `お題: ${mood.name}\n${game.part.label}  のこり${game.queue.length + 1}発`;
   game.aimOffset = Math.random() * 100;
   game.powerOffset = Math.random() * 100;
+  game.loadedAt = game.clock;
   setPhase('load');
 }
 
 function fire() {
   if (game.phase !== 'aim' || turned()) return;
-  // 最後に画面へ出した向きとパワーをそのまま使う
-  game.shot = createShot(game.aim, game.power);
+  // 最後に画面へ出した向き、パワー、傾きをそのまま使う
+  game.shot = createShot(game.aim, game.power, game.tilt);
   game.accumulator = 0;
   sound.fire(game.power);
   setPhase('fly');
@@ -118,7 +147,7 @@ function showResult() {
   const isBest = game.score > best;
   if (isBest) {
     best = game.score;
-    store.set('best', String(best));
+    store.set(`best.${face.id}`, String(best));
     showBest();
   }
   view.setGuide(null);
@@ -142,10 +171,16 @@ function showResult() {
 function tick(dt) {
   game.clock += dt;
   game.timer += dt;
-  if (game.phase === 'load' || game.phase === 'aim') {
+  if (game.phase === 'title' && game.timer > 2) {
+    game.timer = 0;
+    mood = MOODS[(MOODS.indexOf(mood) + 1) % MOODS.length];
+    showSample();
+  } else if (game.phase === 'load' || game.phase === 'aim') {
     game.aim = aimAt(game.clock + game.aimOffset);
     game.power = powerAt(game.clock + game.powerOffset);
+    game.tilt = tiltAt(game.clock - game.loadedAt);
     view.setControls(game.aim, game.power);
+    view.turnPart(game.part.id, game.tilt);
     if (game.phase === 'load' && game.timer >= LOAD_TIME) setPhase('aim');
   } else if (game.phase === 'fly') {
     game.accumulator += dt;
@@ -170,8 +205,8 @@ function tick(dt) {
 }
 
 async function share() {
-  const text = `ハイパー福笑いで${game.score}点!「${gradeFor(game.score)}」`;
-  const blob = await view.snapshot(`${game.score}点`, `${gradeFor(game.score)} | ハイパー福笑い`);
+  const text = `ハイパー福笑い「${themeName()}」で${game.score}点!「${gradeFor(game.score)}」`;
+  const blob = await view.snapshot(`${game.score}点`, `${gradeFor(game.score)} | ハイパー福笑い・${themeName()}`);
   if (!blob) return;
   const file = new File([blob], 'hyper-fukuwarai.png', { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) {
@@ -201,6 +236,9 @@ function showMute() {
 function bind() {
   $('start').addEventListener('click', startGame);
   $('again').addEventListener('click', startGame);
+  $('change').addEventListener('click', () => showTitle(false));
+  $('prev').addEventListener('click', () => chooseFace(-1));
+  $('next').addEventListener('click', () => chooseFace(1));
   $('share').addEventListener('click', share);
   $('mute').addEventListener('click', () => {
     muted = !muted;
@@ -233,10 +271,9 @@ function start() {
     $('unsupported').hidden = false;
     return;
   }
-  showBest();
   showMute();
   bind();
-  showTitle();
+  showTitle(true);
   let last = performance.now();
   const loop = (now) => {
     requestAnimationFrame(loop);
