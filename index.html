@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7ead2">
+<meta name="description" content="顔のパーツを撃って完成させる、3Dピンボール福笑い">
+<title>ハイパー福笑い</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='46' fill='%23c8322b'/><path d='M22 42q10-12 20 0M58 42q10-12 20 0M30 64q20 18 40 0' stroke='white' stroke-width='7' fill='none' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app" data-phase="title">
+  <canvas id="stage" aria-label="福笑いの盤面"></canvas>
+  <header id="hud">
+    <span id="left" aria-live="polite"></span>
+    <span id="best"></span>
+    <button id="mute" type="button" aria-label="消音">🔊</button>
+  </header>
+  <div id="call" aria-live="polite"></div>
+  <button id="fire" type="button" disabled>発射!</button>
+
+  <section id="title" class="panel">
+    <h1><small>ハイパー</small>福笑い</h1>
+    <p>向きとパワーは、押した瞬間に決まる。<br>6つのパーツを撃って、顔を完成させよう。</p>
+    <button id="start" class="main" type="button">はじめる</button>
+  </section>
+
+  <section id="result" class="panel">
+    <p id="total"><span id="score">0</span>点 <em id="new-best" hidden>ベスト更新!</em></p>
+    <h2 id="grade"></h2>
+    <ul id="detail"></ul>
+    <div class="buttons">
+      <button id="again" class="main" type="button">もう一回</button>
+      <button id="share" type="button">シェア</button>
+    </div>
+  </section>
+
+  <p id="unsupported" hidden>このブラウザでは3D表示(WebGL)が使えないため、遊べません。</p>
+</main>
+<div id="rotate">スマホを縦にしてね</div>
+<noscript>JavaScriptを有効にしてください。</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
