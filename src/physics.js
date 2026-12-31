@@ -1,17 +1,51 @@
 // 盤面(平面)上の動き。角度は画面で見て時計回りが正。描画には依存しない。
-import { AIM, FIELD, LAUNCHER, PHYSICS, POWER, SPIN } from './config.js';
+import { ASSIST, FIELD, LAUNCHER, PHYSICS, POWER, SPIN, SWIPE } from './config.js';
 
-export const aimAt = (t) => AIM.maxAngle * Math.sin((2 * Math.PI * t) / AIM.period);
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
-export function powerAt(t) {
-  const phase = (((t / POWER.period) % 1) + 1) % 1;
-  return phase < 0.5 ? phase * 2 : 2 - phase * 2;
+/** スワイプの速さをパワー(0〜1)に直す。平方根にして、速さのばらつきをやわらげる。 */
+export function powerFromSpeed(speed) {
+  const min = Math.sqrt(SWIPE.minSpeed);
+  return clamp((Math.sqrt(speed) - min) / (Math.sqrt(SWIPE.maxSpeed) - min), 0, 1);
 }
 
-export const tiltAt = (t) => (2 * Math.PI * t) / SPIN.period;
+/**
+ * 指の軌跡 [{ x, y, t }](t は秒)から、離す直前の動きを求める。
+ * 止まっていた、または動きが小さすぎるときは null。
+ */
+export function readSwipe(samples, releasedAt) {
+  const last = samples.at(-1);
+  if (!last || releasedAt - last.t > SWIPE.hold) return null;
+  // 通知が少ない端末では範囲内が1点だけになるので、その1つ前から測る
+  const start = samples.findIndex((s) => s.t >= last.t - SWIPE.window);
+  const first = samples[Math.max(0, Math.min(start, samples.length - 2))];
+  const dx = last.x - first.x;
+  const dy = last.y - first.y;
+  const travel = Math.hypot(dx, dy);
+  if (travel < SWIPE.minTravel) return null;
+  return { dx, dy, speed: travel / Math.max(last.t - first.t, 0.008) };
+}
 
-/** 発射する。壁に当たらなければ、発射時の傾き rotation のまま止まる。 */
-export function createShot(angle, power, rotation = 0) {
+/** 壁を使わずに、正しい位置でちょうど止まる向きとパワー。 */
+export function idealShot(part) {
+  const dx = part.x - LAUNCHER.x;
+  const dy = LAUNCHER.y - part.y;
+  const distance = Math.hypot(dx, dy) + PHYSICS.stopSpeed / PHYSICS.damping;
+  return { angle: Math.atan2(dx, dy), power: (distance - POWER.minDistance) / POWER.range };
+}
+
+/** 正しい向きとパワーに近い発射を、少しだけ引き寄せる。 */
+export function assistShot(part, angle, power) {
+  const ideal = idealShot(part);
+  const da = angle - ideal.angle;
+  const dp = power - ideal.power;
+  const off = Math.max(Math.abs(da) / ASSIST.angle, (Math.abs(dp) * POWER.range) / ASSIST.distance);
+  const keep = 1 - ASSIST.strength * Math.max(0, 1 - off);
+  return { angle: ideal.angle + da * keep, power: ideal.power + dp * keep };
+}
+
+/** 発射する。飛行中に回り、壁に当たらなければまっすぐに戻って止まる。 */
+export function createShot(angle, power) {
   const speed = (POWER.minDistance + POWER.range * power) * PHYSICS.damping;
   // 止まるまでにちょうど整数回まわる速さ。右へ撃つと時計回り
   const turn = (2 * Math.PI * SPIN.flightTurns * PHYSICS.damping) / (1 - PHYSICS.stopSpeed / speed);
@@ -20,7 +54,7 @@ export function createShot(angle, power, rotation = 0) {
     y: LAUNCHER.y,
     vx: speed * Math.sin(angle),
     vy: -speed * Math.cos(angle),
-    rotation,
+    rotation: 0,
     spin: angle < 0 ? -turn : turn,
     bounces: 0,
     stopped: false,

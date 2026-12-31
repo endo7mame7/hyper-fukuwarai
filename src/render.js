@@ -178,6 +178,14 @@ export function createView(canvas) {
     tick.castShadow = false;
   }
 
+  // 今のパーツにちょうどいいパワーの目印
+  const powerMark = new THREE.Mesh(
+    new THREE.ConeGeometry(8, 14, 3).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2).scale(1, 0.4, 1),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  scene.add(powerMark);
+  const setPowerMark = (power) => powerMark.position.set(LANE_X - 15, 16, GAUGE.bottom - gaugeLength * power);
+  setPowerMark(0.5);
+
   function setControls(aim, power) {
     arrow.rotation.y = -aim;
     const length = Math.max(1, gaugeLength * power);
@@ -203,8 +211,6 @@ export function createView(canvas) {
     moveTo(id, LANE_X, 2, STACK.bottom - index * STACK.gap, STACK.scale, snap);
   };
   const loadPart = (id) => moveTo(id, LAUNCHER.x, 11, LAUNCHER.y, 1, false);
-
-  const turnPart = (id, tilt) => { face.pieces.get(id).object.rotation.y = -tilt; };
 
   function flyPart(id, shot, placedBefore) {
     const { object } = face.pieces.get(id);
@@ -277,6 +283,19 @@ export function createView(canvas) {
     }
     wanted.position.copy(camera.position);
     wanted.quaternion.copy(camera.quaternion);
+  }
+
+  /** 画面上のスワイプの向きを、発射台から見て同じ向きに見える盤面上の角度に直す。 */
+  const ray = new THREE.Raycaster();
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  function aimAngle(dx, dy) {
+    const p = new THREE.Vector3(LAUNCHER.x, 0, LAUNCHER.y).project(camera);
+    const reach = (view.height * 0.1) / Math.hypot(dx, dy);
+    const point = new THREE.Vector2(
+      p.x + (dx * reach * 2) / view.width, p.y - (dy * reach * 2) / view.height);
+    ray.setFromCamera(point, camera);
+    const hit = ray.ray.intersectPlane(ground, new THREE.Vector3());
+    return hit ? Math.atan2(hit.x - LAUNCHER.x, LAUNCHER.y - hit.z) : Math.PI;
   }
 
   let maxRatio = 2;
@@ -367,5 +386,5 @@ export function createView(canvas) {
     return new Promise((resolve) => out.toBlob(resolve, 'image/png'));
   }
 
-  return { setFace, resize, frame, update, setControls, setGuide, stackAt, loadPart, turnPart, flyPart, placePart, flash, snapshot };
+  return { setFace, resize, frame, update, setControls, setGuide, stackAt, loadPart, aimAngle, setPowerMark, flyPart, placePart, flash, snapshot };
 }

@@ -52,7 +52,7 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 #mute { width: 44px; height: 44px; border: 0; background: none; font-size: 20px; }
 button:focus-visible { outline: 3px solid #1f4a6b; outline-offset: 2px; }
 
-#fire, .main {
+.main {
   border: 0;
   border-radius: 18px;
   background: var(--red);
@@ -60,17 +60,20 @@ button:focus-visible { outline: 3px solid #1f4a6b; outline-offset: 2px; }
   font-weight: 800;
   box-shadow: 0 6px 0 #85201b;
 }
-#fire {
+#hint {
   position: absolute;
-  left: 16px; right: 16px;
-  bottom: calc(env(safe-area-inset-bottom) + 18px);
-  height: 76px;
-  font-size: 28px;
-  letter-spacing: .15em;
-  touch-action: none;
+  left: 0; right: 0;
+  bottom: calc(env(safe-area-inset-bottom) + 14px);
+  text-align: center;
+  font-size: 18px;
+  font-weight: 800;
+  pointer-events: none;
 }
-#fire:disabled { background: #b98f84; box-shadow: 0 2px 0 #8f6a60; transform: translateY(4px); }
-[data-phase="title"] #fire, [data-phase="result"] #fire { visibility: hidden; }
+#hint b { display: inline-block; color: var(--red); font-size: 22px; animation: nudge 1s ease-in-out infinite; }
+#hint small { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; }
+@keyframes nudge { 50% { transform: translateY(-6px); } }
+[data-phase="title"] #hint, [data-phase="result"] #hint { visibility: hidden; }
+[data-phase="fly"] #hint, [data-phase="next"] #hint, [data-phase="reveal"] #hint { opacity: .35; }
 
 .panel {
   position: absolute;
@@ -124,6 +127,7 @@ h1 small { display: block; font-size: 20px; letter-spacing: .3em; color: var(--i
 }
 #call.great { color: #ffd34d; }
 #call.good { color: #ffe9b0; }
+#call.hint { font-size: 36px; }
 #call.show { animation: call .9s ease-out; }
 @keyframes call {
   0% { opacity: 0; transform: scale(.5); }
@@ -132,6 +136,7 @@ h1 small { display: block; font-size: 20px; letter-spacing: .3em; color: var(--i
   100% { opacity: 0; transform: translateY(-16px); }
 }
 @media (prefers-reduced-motion: reduce) {
+  #hint b { animation: none; }
   @keyframes call { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 }
 

@@ -1,5 +1,5 @@
-import { FACES, LOAD_TIME, MOODS, PARTS, PHYSICS } from './config.js';
-import { aimAt, createShot, powerAt, stepShot, tiltAt } from './physics.js';
+import { FACES, LOAD_TIME, MOODS, PARTS, PHYSICS, SWIPE } from './config.js';
+import { assistShot, createShot, idealShot, powerFromSpeed, readSwipe, stepShot } from './physics.js';
 import { gradeFor, scorePart, totalScore } from './score.js';
 import { setMuted, sound, unlockAudio } from './audio.js';
 import { createView } from './render.js';
@@ -18,20 +18,19 @@ const store = {
 
 // phase: title → load → aim → fly →(6回)→ reveal → result
 export const game = {
-  phase: 'title', clock: 0, timer: 0, aim: 0, power: 0, tilt: 0,
-  aimOffset: 0, powerOffset: 0, queue: [], part: null, shot: null, placed: [], score: 0,
+  phase: 'title', timer: 0, queue: [], part: null, shot: null, placed: [], score: 0,
 };
 let face = FACES.find((f) => f.id === store.get('face')) ?? FACES[0];
 let mood = MOODS[0];
 let best = 0; // 選んでいる顔のベストスコア
 let muted = store.get('muted') === '1';
 let view;
+let swipe = null; // 追跡中の指 { id, samples }
 
 function setPhase(phase) {
   game.phase = phase;
   game.timer = 0;
   app.dataset.phase = phase;
-  $('fire').disabled = phase !== 'aim';
 }
 
 function layout(snap) {
@@ -45,7 +44,7 @@ function layout(snap) {
   };
   const top = inApp($('hud')).bottom;
   const panel = { title: $('title'), result: $('result') }[game.phase];
-  const bottom = inApp(panel ?? $('fire')).top - 8;
+  const bottom = inApp(panel ?? $('hint')).top - 8;
   view.frame(panel ? 'face' : 'play', { left: 8, top, width: width - 16, height: Math.max(80, bottom - top) }, snap);
 }
 
@@ -109,18 +108,67 @@ function loadNext() {
   game.queue.forEach((p, i) => view.stackAt(p.id, i, false));
   view.setGuide(game.part);
   $('left').textContent = `お題: ${mood.name}\n${game.part.label}  のこり${game.queue.length + 1}発`;
-  game.aimOffset = Math.random() * 100;
-  game.powerOffset = Math.random() * 100;
-  game.loadedAt = game.clock;
+  view.setControls(0, 0);
+  view.setPowerMark(idealShot(game.part).power);
   setPhase('load');
 }
 
-function fire() {
+function announce(text, tone) {
+  const call = $('call');
+  call.textContent = text;
+  call.className = '';
+  void call.offsetWidth; // アニメーションを最初から
+  call.className = `show ${tone}`;
+}
+
+function toSample(e) {
+  const scale = 360 / app.clientWidth;
+  return { x: e.clientX * scale, y: e.clientY * scale, t: e.timeStamp / 1000 };
+}
+
+function startSwipe(e) {
+  if (swipe || e.button !== 0 || !['load', 'aim'].includes(game.phase) || e.target.closest('button')) return;
+  swipe = { id: e.pointerId, samples: [toSample(e)] };
+  app.setPointerCapture?.(e.pointerId);
+}
+
+function moveSwipe(e) {
+  if (e.pointerId !== swipe?.id) return;
+  // 画面更新の間にまとめられた途中の動きも使う
+  const steps = e.getCoalescedEvents?.() ?? [];
+  swipe.samples.push(...(steps.length ? steps : [e]).map(toSample));
+  if (game.phase !== 'aim') return;
+  // なぞっている間、矢印とゲージを指に合わせる
+  const move = readSwipe(swipe.samples, e.timeStamp / 1000);
+  const angle = move && view.aimAngle(move.dx, move.dy);
+  if (move && Math.abs(angle) <= SWIPE.maxAngle) view.setControls(angle, powerFromSpeed(move.speed));
+}
+
+function endSwipe(e) {
+  if (e.pointerId !== swipe?.id) return;
+  const { samples } = swipe;
+  swipe = null;
   if (game.phase !== 'aim' || turned()) return;
-  // 最後に画面へ出した向き、パワー、傾きをそのまま使う
-  game.shot = createShot(game.aim, game.power, game.tilt);
+  // 速いスワイプでは途中の通知がないことがあるので、離した位置も使う
+  const end = toSample(e);
+  const last = samples.at(-1);
+  if (end.x !== last.x || end.y !== last.y) samples.push(end);
+  const move = readSwipe(samples, end.t);
+  const angle = move && view.aimAngle(move.dx, move.dy);
+  if (!move || move.speed < SWIPE.minSpeed || Math.abs(angle) > SWIPE.maxAngle) {
+    view.setControls(0, 0);
+    announce('上へシュッと!', 'hint');
+    return;
+  }
+  fire(angle, powerFromSpeed(move.speed));
+}
+
+function fire(angle, power) {
+  view.setControls(angle, power);
+  const shot = assistShot(game.part, angle, power);
+  game.shot = createShot(shot.angle, shot.power);
   game.accumulator = 0;
-  sound.fire(game.power);
+  sound.fire(power);
   setPhase('fly');
 }
 
@@ -131,11 +179,7 @@ function land() {
   const rate = points / part.weight;
   const [text, tone] =
     rate > 0.95 ? ['ピタリ!', 'great'] : rate > 0.7 ? ['いいね!', 'good'] : rate > 0.3 ? ['おしい', 'ok'] : ['あちゃ〜', 'bad'];
-  const call = $('call');
-  call.textContent = text;
-  call.className = '';
-  void call.offsetWidth; // アニメーションを最初から
-  call.className = `show ${tone}`;
+  announce(text, tone);
   sound.land();
   if (rate > 0.7) sound.nice();
   navigator.vibrate?.(20);
@@ -169,19 +213,13 @@ function showResult() {
 }
 
 function tick(dt) {
-  game.clock += dt;
   game.timer += dt;
   if (game.phase === 'title' && game.timer > 2) {
     game.timer = 0;
     mood = MOODS[(MOODS.indexOf(mood) + 1) % MOODS.length];
     showSample();
-  } else if (game.phase === 'load' || game.phase === 'aim') {
-    game.aim = aimAt(game.clock + game.aimOffset);
-    game.power = powerAt(game.clock + game.powerOffset);
-    game.tilt = tiltAt(game.clock - game.loadedAt);
-    view.setControls(game.aim, game.power);
-    view.turnPart(game.part.id, game.tilt);
-    if (game.phase === 'load' && game.timer >= LOAD_TIME) setPhase('aim');
+  } else if (game.phase === 'load' && game.timer >= LOAD_TIME) {
+    setPhase('aim');
   } else if (game.phase === 'fly') {
     game.accumulator += dt;
     while (game.accumulator >= PHYSICS.step && !game.shot.stopped) {
@@ -246,18 +284,12 @@ function bind() {
     unlockAudio();
     showMute();
   });
-  $('fire').addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    fire();
-  });
+  app.addEventListener('pointerdown', startSwipe);
+  app.addEventListener('pointermove', moveSwipe);
+  app.addEventListener('pointerup', endSwipe);
+  app.addEventListener('pointercancel', (e) => { if (e.pointerId === swipe?.id) swipe = null; });
   // 着信などで音が止まったあとの復帰用
-  $('fire').addEventListener('pointerup', unlockAudio);
-  window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || ['title', 'result'].includes(game.phase)) return;
-    e.preventDefault();
-    if (!e.repeat) fire();
-  });
+  app.addEventListener('pointerup', unlockAudio);
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   new ResizeObserver(() => layout(true)).observe(app);

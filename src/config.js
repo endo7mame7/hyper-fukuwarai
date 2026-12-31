@@ -19,11 +19,22 @@ export const MOODS = [
 ];
 export const LAUNCHER = { x: 150, y: 570 };
 
-export const AIM = { maxAngle: (35 * Math.PI) / 180, period: 1.7 };
-export const POWER = { period: 1.3, minDistance: 150, range: 500 };
+export const POWER = { minDistance: 150, range: 500 };
 
-// 発射台の上でパーツが1回転する秒数と、飛行中に回る回数
-export const SPIN = { period: 2.4, flightTurns: 2 };
+// スワイプ。速さは、画面の幅を360としたときの 1秒あたりの移動量
+export const SWIPE = {
+  window: 0.1, // 指を離す直前の何秒間で測るか
+  hold: 0.08, // 離す前にこれ以上止まっていたら撃たない
+  minTravel: 12,
+  minSpeed: 200, // パワー0%
+  maxSpeed: 3600, // パワー100%
+  maxAngle: (75 * Math.PI) / 180,
+};
+
+// ねらいの補正。正しい位置に近い発射ほど強く引き寄せる
+export const ASSIST = { strength: 0.7, angle: (24 * Math.PI) / 180, distance: 200 };
+
+export const SPIN = { flightTurns: 2 }; // 飛行中に回る回数
 
 export const PHYSICS = {
   step: 1 / 120,
@@ -44,10 +55,10 @@ export const PARTS = [
 ];
 
 export const SCORE = {
-  perfectDistance: 4,
-  zeroDistance: 100,
+  perfectDistance: 8,
+  zeroDistance: 120,
   exponent: 1.5,
-  perfectAngle: 5,
+  perfectAngle: 8,
   zeroAngle: 90,
   angleShare: 0.15,
 };
